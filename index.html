@@ -270,6 +270,10 @@ table.grid tr.alertrow td{background:#fdf2f2}
 .tagadd:hover{border-color:var(--gold);color:var(--gold-dark)}
 .taginput{width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);font-size:13px;margin-top:8px}
 .taginput:focus{outline:none;border-color:var(--gold)}
+
+/* ----- FEEDBACK DE CONSULTA ----- */
+.fbbox{background:#eef5f1;border:1px solid #cfe3d8;border-left:4px solid #5a7a4e;border-radius:var(--radius-sm);padding:14px 16px;margin-top:8px;white-space:pre-wrap;font-size:13px;line-height:1.55;color:#33463b}
+.fbbadge{display:inline-flex;align-items:center;gap:4px;background:#e6f0ea;color:#3d6b52;border:1px solid #bfe0cd;border-radius:20px;padding:3px 9px;font-size:10.5px;font-weight:700;margin:0 5px 5px 0}
 </style>
 </head>
 <body>
@@ -469,6 +473,7 @@ async function reload(){
     document.getElementById('demoBanner').classList.remove('hidden');
     state.rows = demoRows();
     state.rows.forEach(function(r){ if(!r.etapa) r.etapa = r.estado==='Cerrada'?'Anticipo':(r.estado==='Descartada'?'Perdido':(r.motivo?'Negociación':'Presupuesto')); });
+    if(state.rows[0]){ state.rows[0].feedback='[15 sep · Dr. Miguel Soto]\nPaciente muy motivada, quiere su procedimiento para un evento en 3 meses. Le preocupa la recuperación pero tiene presupuesto. Empujar con testimonios y ofrecer fecha pronto.'; state.rows[0].feedbackNuevo=true; }
     afterData(); return;
   }
   if(!API_URL){ document.getElementById('list').innerHTML=`<div class="state"><div class="ic">⚙️</div><h3>Falta conectar</h3><p>Configura la URL del Web App en ⚙.</p></div>`; return; }
@@ -849,13 +854,15 @@ function opRow(r){
 }
 function renderOperacion(all){
   const mine = all.filter(esMia);
+  const fbnew = mine.filter(r=>r.feedbackNuevo);
   const venc = mine.filter(r=>r.estado==='Vencida');
   const hoy  = mine.filter(r=>r.accionHoy && r.estado==='En seguimiento');
   const prox = mine.filter(r=> r.estado==='En seguimiento' && !r.accionHoy && esFechaFutura(r.proximo)).sort((a,b)=> String(a.proximo)>String(b.proximo)?1:-1);
   const sinClasif = mine.filter(r=> r.estado==='En seguimiento' && !r.motivo);
   const pool = all.filter(r=> esLibre(r) && (r.estado==='En seguimiento'||r.estado==='Vencida'));
   const sec=(title,icon,items,color)=> items.length? `<div class="opsec"><div class="opsec-h" style="color:${color||'var(--txt)'}">${icon} ${title}<span class="opcnt">${items.length} · ${money0(items.reduce((a,r)=>a+(+r.monto||0),0))}</span></div>${items.map(opRow).join('')}</div>`:'';
-  let html = sec('Urgente · vencidos','🔴',venc,'var(--red)')
+  let html = sec('Feedback nuevo del doctor','🩺',fbnew,'var(--green)')
+    + sec('Urgente · vencidos','🔴',venc,'var(--red)')
     + sec('Por contactar hoy','☀',hoy,'var(--gold-dark)')
     + sec('Próximos contactos','⏭',prox)
     + sec('Por clasificar (falta motivo)','🎯',sinClasif)
@@ -874,6 +881,7 @@ async function openExpediente(id){
   if(!r){ exp.innerHTML=`<div class="exp-hd"><button class="back" onclick="closeExp()">←</button><div class="t">Expediente</div></div><div class="state"><div class="ic">⚠️</div><h3>No pude cargar el expediente</h3></div>`; return; }
   EXP_CUR={r:r,acts:acts};
   renderExpediente(r,acts);
+  if(r.feedbackNuevo){ r.feedbackNuevo=false; const rr=state.rows.find(x=>x.id===r.id); if(rr) rr.feedbackNuevo=false; if(!state.demo) apiPost({action:'markFeedbackRead',id:r.id}); }
 }
 function closeExp(){ const exp=document.getElementById('exp'); exp.classList.add('hidden'); exp.innerHTML=''; }
 function expField(l,v){ return `<div class="exp-field"><div class="fl">${l}</div><div class="fv">${(v===0||v)?v:'—'}</div></div>`; }
@@ -892,6 +900,8 @@ function renderExpediente(r,acts){
         ${r.mensaje?`<button class="btn copy" onclick="copyMsg('${r.id}')" style="flex:0 0 auto;padding:12px 22px">⧉ Copiar mensaje</button>`:''}
         ${r.pdf&&r.pdf!=='#'?`<a class="btn copy" href="${r.pdf}" target="_blank" rel="noopener" style="flex:0 0 auto;padding:12px 22px">📄 Cotización</a>`:''}
       </div>
+
+      ${r.feedback?`<div class="exp-sec">🩺 Feedback de consulta (equipo médico)</div><div class="fbbox">${limpiar(r.feedback)}</div>`:''}
 
       <div class="exp-sec">Etiquetas</div>
       <div style="margin-bottom:8px">${tagChips(r,true)||'<span style="color:var(--muted);font-size:12px">Sin etiquetas todavía</span>'}</div>
@@ -1019,7 +1029,7 @@ function cardHTML(r,isDone){
   }
   return `<div class="card" style="border-left-color:${r.estado==='Vencida'?'var(--red)':r.estado==='Cerrada'?'var(--green)':libre?'var(--amber)':'var(--gold)'}">
     <div class="top"><div><div class="nm clickname" onclick="openExpediente('${r.id}')">${r.paciente}</div><div class="proc">${r.procedimiento}</div></div>${estadoBadge(r.estado)}</div>
-    <div class="meta">${ownerChip(r)}<span class="chip">💰 <b>${money(r.monto)}</b></span><span class="chip">📅 <b>${r.dias}</b> días</span>${active?`<span class="chip" style="color:${scoreColor(scoreClose(r))}">⚡ ${scoreClose(r)}</span>`:''}${r.motivo?`<span class="chip">🎯 ${r.motivo}</span>`:''}${r.proximo&&!r.accionHoy?`<span class="chip">⏭ ${r.proximo}</span>`:''}${tagChips(r,false)}</div>
+    <div class="meta">${ownerChip(r)}${r.feedbackNuevo?`<span class="fbbadge">🩺 Feedback nuevo</span>`:''}<span class="chip">💰 <b>${money(r.monto)}</b></span><span class="chip">📅 <b>${r.dias}</b> días</span>${active?`<span class="chip" style="color:${scoreColor(scoreClose(r))}">⚡ ${scoreClose(r)}</span>`:''}${r.motivo?`<span class="chip">🎯 ${r.motivo}</span>`:''}${r.proximo&&!r.accionHoy?`<span class="chip">⏭ ${r.proximo}</span>`:''}${tagChips(r,false)}</div>
     ${r.accionHoy?`<div class="accion">👉 ${r.accionHoy}</div>`:''}
     ${showMsg?`<div class="msg" id="msg-${r.id}">${limpiar(r.mensaje)}</div>`:''}
     ${body}
